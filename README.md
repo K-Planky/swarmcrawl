@@ -167,45 +167,15 @@ cargo test --locked --test cluster_setup -- --ignored
 
 ## Performance measurements
 
-`swarmcrawl node --diagnostics` (or `SWARMCRAWL_DIAGNOSTICS=true`) emits one
-`swarmcrawl_metrics` JSON line on stderr **after drain**. Diagnostics are disabled
-by default and contain only numeric, node-local aggregates—not URLs, queries,
-headers, HTML, or credentials. Progress and `WebStats` are unchanged.
+`swarmcrawl node --diagnostics` (or `SWARMCRAWL_DIAGNOSTICS=true`) emits one `swarmcrawl_metrics` JSON line on stderr after drain. Disabled by default, it reports only node-local numeric aggregates—no URLs, bodies, or credentials—covering stage timings (`http_admission`, `http_transfer`, `cpu_admission`, `decode`, `parse`, `publication`) and concurrency gauges (`http`, `cpu`, `owned`, with HTTP utilization `http.active_ns / (10 * elapsed_ns)`). Progress and `WebStats` are unchanged.
 
-Timings contain count, total, and maximum nanoseconds for claim-to-HTTP admission,
-HTTP transfer (through the full HTML body, but only headers for non-HTML), CPU
-admission (including blocking-pool queueing), decoding, parsing, and publication
-(local preparation plus the Redis reply). HTTP, CPU, and owned-task gauges contain
-current/peak counts and integrated active nanoseconds. HTTP utilization is
-`http.active_ns / (10 * elapsed_ns)`; the reporting window includes startup, idle
-time, and drain. Failed operations also contribute their observed durations.
-
-For reproducible, opt-in **Linux/WSL2** benchmarks, install Python 3, OpenSSL, and
-Docker, then run:
+For reproducible **Linux/WSL2** benchmarks (requires Python 3, OpenSSL, and Docker):
 
 ```sh
 cargo build --release --locked --bin swarmcrawl --example benchmark_node
 python3 scripts/benchmark-crawl.py --repeats 5 --output target/benchmark.json
 ```
 
-The benchmark provisions its own loopback Docker Redis, generates a temporary CA
-and HTTPS server certificate, and uses immutable local latency, large-HTML,
-broad/deep, and mixed-resource graphs. Only the separate `benchmark_node` runner
-explicitly trusts that CA; the ordinary CLI is checked to reject it. TLS and
-hostname verification remain enabled. Every run has a fresh namespace, a bounded
-crawl/drain, exact statistics and GET-count checks, and owned-resource cleanup.
-No existing Redis is cleared. Results include every run, median/range/standard
-deviation, throughput, HTTP utilization, node CPU seconds, and per-node peak RSS
-(excluding fixtures, Redis, and CLI processes). The sum of per-node RSS peaks is
-not a simultaneous cluster-memory peak.
+The harness runs an isolated loopback Docker Redis and local HTTPS fixtures (latency, large-HTML, broad, deep, and mixed-resource graphs), checks exact `WebStats` and GET counts, cleans up after itself, and writes throughput, HTTP utilization, node CPU time, and per-node peak RSS across 1 and 3 nodes. Only `benchmark_node` trusts the temporary CA; existing Redis instances are untouched. Pass `--baseline-node PATH --baseline-cli PATH` to interleave comparisons against another instrumented release build (see `--help` for options).
 
-To compare retained **instrumented release** binaries, add `--baseline-node PATH
---baseline-cli PATH`; the harness alternates baseline/candidate order and runs one
-and three nodes by default. See `--help` for case and deadline options. There are
-no performance assertions in correctness tests.
-
-A local five-run comparison found large-page throughput gains of about **1.25×
-(one node)** and **1.16× (three nodes)**, with much lower parser-related peak
-memory. Small-page gains were modest; the low-latency broad graph was slightly
-slower and deep chains were essentially unchanged. This is workload-dependent,
-not a promise of a universal speedup.
+In local five-run comparisons, overlapping HTTP with bounded HTML processing raised large-page throughput by about **1.25× (1 node)** and **1.16× (3 nodes)** with substantially lower per-node peak RSS; small-page changes were modest and workload-dependent (slightly slower on the low-latency broad graph, unchanged on deep chains).
